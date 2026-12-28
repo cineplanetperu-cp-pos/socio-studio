@@ -15,7 +15,7 @@ function isolatedAppScript(html) {
 const path=require('node:path');const appFile=path.join(__dirname,'..','dist','index.html');
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const elements=new Map(),store=new Map();
-function element(id){if(!elements.has(id))elements.set(id,{value:id==='visitmovie'?'film-orbita':id==='visitcomplex'?'Cineplanet Cusco':'',innerHTML:'',textContent:'',hidden:false,disabled:false,dataset:{},classList:{add(){},remove(){},toggle(){}},querySelectorAll(){return []},addEventListener(){},showModal(){this.open=true},close(){this.open=false},focus(){},scrollIntoView(){}});return elements.get(id)}
+function element(id){if(!elements.has(id)){const ev={};elements.set(id,{value:id==='visitmovie'?'film-orbita':id==='visitcomplex'?'Cineplanet Cusco':'',innerHTML:'',textContent:'',hidden:false,disabled:false,open:false,scrollTop:0,dataset:{},classList:{add(){},remove(){},toggle(){}},querySelectorAll(){return []},addEventListener(type,fn){(ev[type]??=[]).push(fn)},showModal(){if(this.open){const e=Error('Dialog already open');e.name='InvalidStateError';throw e}this.open=true},close(){const wasOpen=this.open;this.open=false;if(wasOpen)for(const fn of ev.close||[])fn()},focus(){},scrollIntoView(){}})}return elements.get(id)}
 const sandbox={console,Intl,Date,Number,String,Object,Array,Math,JSON,RegExp,Map,Set,Error,structuredClone,setTimeout:()=>0,clearTimeout(){},TextEncoder,Uint8Array,crypto:require('node:crypto').webcrypto,document:{getElementById:element,querySelectorAll:()=>[],querySelector:()=>element('query'),addEventListener(){}},window:{addEventListener(){},print(){}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},matchMedia:()=>({matches:false})};
 const script=isolatedAppScript(fs.readFileSync(appFile,'utf8'));vm.createContext(sandbox);vm.runInContext(script,sandbox);vm.runInContext('startLocalMigration()',sandbox);vm.runInContext('adminUnlocked=true',sandbox);let checks=0;
 function check(code){assert.equal(vm.runInContext(code,sandbox),true,code);checks++}
@@ -187,10 +187,20 @@ check("cashTicketMarkup(cashNew).includes('&lt;script&gt;no ejecutar&lt;/script&
 check("cancelCash(cashNew.id,'Importe registrado por error','Jefatura')");
 check("cashTicketMarkup(W().cashMovements.find(r=>r.id===cashNew.id)).includes('ANULADO')");
 check("(()=>{try{cancelCash(cashNew.id,'Otra anulación','Jefatura')}catch{return true}return false})()");
-// Native form produces an immutable, printable cash record with authorization.
+// Native form produces an immutable, printable cash record with authorization and clean modal transition.
 vm.runInContext("cashControlModal('out');$('transferkind').value='out';$('transferamount').value='12,50';$('transferwhen').value=peruDateTime();$('transfercomplex').value='Cineplanet Cusco';$('transferregister').value='Odoo Caja 3';$('transferreason').value='Retiro de prueba';$('transferoperator').value='Responsable Prueba';$('transferauthorizer').value='Jefatura Prueba';$('transferreference').value='REC-123';$('cashcontrolform').onsubmit({preventDefault(){}})",sandbox);
 check("lastCashRecord.amount===1250&&lastCashRecord.authorizedBy==='Jefatura Prueba'&&$('cashprint').dataset.paper==='58'");
-check("$('cashprint').innerHTML.includes('Responsable Prueba')&&W().cashMovements.length===4");
+check("$('cashprint').innerHTML.includes('Responsable Prueba')&&W().cashMovements.length===4&&$('modal').open&&$('modal').dataset.openCashTicket===lastCashRecord.id");
+vm.runInContext("action('close')",sandbox);
+check("!$('modal').open&&$('modal').dataset.openCashTicket===''");
+// Chained modals from newMovementModal work without throwing InvalidStateError.
+vm.runInContext("selected='11111111';newMovementModal();visitModal();pointsModal();manualMovementModal('visits');adjustModal();$('modal').close()",sandbox);
+check("!$('modal').open&&typeof $('adjustform').onsubmit==='function'");
+// Empty categoria_ano defaults to membershipYear and member deletion enforces referential integrity.
+check("Object.keys(importCSV('DNI,Nombre,Categoria,categoria_ano\\n03030399,Sin Ano,Plata,').members).length===1");
+check("(()=>{try{deleteMember('11111111','Tiene canjes')}catch{return true}return false})()");
+vm.runInContext("commit(d=>{d.members['55555555']=normalizeMember({dni:'55555555',nombre:'Socio Erroneo',email:'',tel:'',alta:'',puntos:0,ajuste:0,catManual:'',visitas:{}})})",sandbox);
+check("deleteMember('55555555','DNI mal escrito')&&!data.members['55555555']");
 // Movie catalog is registration-only and old visit references continue working.
 assert(!script.includes('recordSale(')&&!script.includes('cashDraft')&&!script.includes('PAYMENT_LABELS')&&!script.includes('renderPos'));checks++;
 assert(!script.includes('P.movies')&&!script.includes('display.html'));checks++;
